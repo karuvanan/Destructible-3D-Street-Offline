@@ -186,7 +186,7 @@ destructible-3d-street-offline/
 ```
 
 - [README.md](README.md) — project overview and user instructions.
-- [Handoff.md](Handoff.md) — detailed development history, architecture, JSON examples, known limitations, verification plan and Codex continuation prompt.
+- [Handoff.md](Handoff2.md) — detailed development history, architecture, JSON examples, known limitations, verification plan and Codex continuation prompt.
 - [destructible_3d_street_offline_V2.html](destructible_3d_street_offline_V2.html) — the complete application, including the rendering engine, physics, UI, textures and audio.
 
 The final distributable remains a single HTML file. Additional documentation or optional development tests are not required to play.
@@ -233,7 +233,7 @@ If the scene does not start:
 | No-flight-smoke source check | Passed |
 | Full live Chrome / Edge visual, audio and FPS assessment | Pending real-browser validation |
 
-The previous verification used native shader compilation and a Node.js mock DOM/WebGL environment. It did **not** constitute full end-to-end testing in a real browser. See [Handoff.md](Handoff.md) for the complete test history and acceptance checklist.
+The previous verification used native shader compilation and a Node.js mock DOM/WebGL environment. It did **not** constitute full end-to-end testing in a real browser. See [Handoff.md](Handoff2.md) for the complete test history and acceptance checklist.
 
 ## Roadmap
 
