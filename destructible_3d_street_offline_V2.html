@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D 全场景可破坏模拟器 V2 · Offline</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body { overflow: hidden; background: #0f141a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #fff; }
+  canvas#glcanvas { width: 100vw; height: 100vh; display: block; }
+
+  #hud {
+    position: fixed; top: 10px; left: 10px; z-index: 20;
+    background: rgba(14, 19, 27, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px;
+    padding: 12px 14px; width: 368px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    max-height: calc(100vh - 20px); overflow-y: auto;
+  }
+  #hud::-webkit-scrollbar { width: 5px; }
+  #hud::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 4px; }
+  #hud h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #4fc3f7; display: flex; align-items: center; justify-content: space-between; }
+  .badge-offline { font-size: 10px; background: #2e7d32; color: #fff; padding: 2px 6px; border-radius: 4px; }
+  #hud p { font-size: 11px; line-height: 1.45; color: #cfd8dc; margin-bottom: 7px; }
+  .key { display: inline-block; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; padding: 0px 4px; font-size: 10px; font-weight: 600; color: #fff; }
+
+  .section-title {
+    font-size: 11px; font-weight: 700; color: #81d4fa; text-transform: uppercase;
+    letter-spacing: 0.4px; margin: 8px 0 5px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 6px;
+  }
+
+  .btn-group { display: flex; flex-wrap: wrap; gap: 5px; }
+  button {
+    flex: 1 1 46%; padding: 6px 7px; border: none; border-radius: 6px;
+    font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.14s ease;
+    background: #263238; color: #eceff1; border: 1px solid rgba(255,255,255,0.15);
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+  }
+  button:hover { background: #37474f; transform: translateY(-1px); }
+  button.primary { background: #0288d1; color: #fff; border-color: #29b6f6; }
+  button.primary:hover { background: #039be5; }
+  button.uploaded { background: #2e7d32; color: #fff; border-color: #66bb6a; }
+  button.accent { background: #6a1b9a; color: #fff; border-color: #ab47bc; }
+  button.accent:hover { background: #7b1fa2; }
+  button.warn { background: #ef6c00; color: #fff; border-color: #ffa726; }
+  button.warn:hover { background: #f57c00; }
+  button.danger { background: #c62828; color: #fff; border-color: #ef5350; }
+  button.danger:hover { background: #d32f2f; }
+
+  .slider-row { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #cfd8dc; }
+  .slider-row label { flex: 1; }
+  .slider-row input { width: 132px; accent-color: #29b6f6; cursor: pointer; }
+  .slider-val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: #4fc3f7; font-weight: 600; }
+
+  #building-list {
+    margin-top: 6px; max-height: 130px; overflow-y: auto;
+    background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px; padding: 4px;
+  }
+  .b-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 7px; border-radius: 5px; font-size: 11px; cursor: pointer;
+    margin-bottom: 3px; background: rgba(255,255,255,0.04); border: 1px solid transparent;
+  }
+  .b-item:hover { background: rgba(255,255,255,0.09); }
+  .b-item.active { background: rgba(2, 136, 209, 0.28); border-color: #29b6f6; }
+  .b-item-title { font-weight: 600; color: #eceff1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 195px; }
+  .b-mini-btn {
+    padding: 2px 6px; font-size: 10px; border-radius: 4px; flex: none;
+    background: rgba(255,255,255,0.12); border: none; color: #fff;
+  }
+  .b-mini-btn:hover { background: #e53935; transform: none; }
+
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; width: 24px; height: 24px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 15;
+  }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255, 82, 82, 0.92); }
+  #crosshair::before { top: 11px; left: 2px; width: 20px; height: 2px; }
+  #crosshair::after { left: 11px; top: 2px; width: 2px; height: 20px; }
+
+  #status-bar {
+    position: fixed; bottom: 10px; left: 10px; z-index: 20;
+    background: rgba(14, 19, 27, 0.82); padding: 6px 12px; border-radius: 8px;
+    font-size: 11px; color: #b0bec5; border: 1px solid rgba(255,255,255,0.12);
+  }
+
+  #drop-overlay {
+    position: fixed; inset: 0; background: rgba(2, 136, 209, 0.35);
+    border: 4px dashed #4fc3f7; z-index: 50; display: none;
+    align-items: center; justify-content: center; font-size: 20px; font-weight: 700;
+    backdrop-filter: blur(4px);
+  }
+  #hud {width: min(368px, 44vw); max-height: calc(100vh - 58px); background:rgba(16,24,32,.94); }
+  #hud h1{font-size:14px;}
+  .b-item {gap:4px; flex-wrap:wrap;}
+  .b-item-title {max-width:100%;flex:1 1 100%;cursor:pointer;}
+  .b-mini-btn {flex:1; background:#32444e;}
+  .b-mini-btn:hover{background:#126e9e;}
+  #notice {font-size:11px;line-height:1.45;color:#aedbe9; padding:7px 4px; overflow-wrap:anywhere;}
+  #status-bar {max-width:calc(100vw - 20px);}
+  #fatal {display:none;position:fixed;z-index:100;left:50%;top:48%;transform:translate(-50%,-50%);width:min(560px,90vw);border:1px solid #ff8b7e;border-radius:12px;background:#261f24;padding:22px;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;}
+  #play-hint {position:fixed;right:16px;top:16px;z-index:21;background:#14232bd9;padding:9px 14px;border-radius:8px;font-size:12px;pointer-events:none;color:#e4f6ff;}
+  @media(max-width:850px){#hud{width:300px;max-width:48vw;padding:10px}.slider-row input{width:90px;}#play-hint{font-size:10px;max-width:45vw;} .badge-offline{display:none}}
+</style>
+</head>
+<body>
+
+<div id="drop-overlay">松开鼠标：上传照片设为当前建筑正面，或拖入 .json 街景配置</div>
+<div id="crosshair"></div>
+
+<div id="hud">
+  <h1>3D 街景破坏模拟器 V2 <span class="badge-offline">100% 离线独立版</span></h1>
+  <p>
+    点击 3D 画面锁定鼠标（Esc 释放） | <span class="key">WASD</span> 移动 | <span class="key">Shift</span> 奔跑<br>
+    <span class="key">Space</span> 跳跃 | <span class="key">左键</span> 发射火箭弹 | <span class="key">V</span> 切换视角 | <span class="key">R</span> 修复
+  </p>
+
+  <div class="btn-group">
+    <button id="btn-view" class="primary">视角: 第一人称 (V)</button>
+    <button id="btn-villa">默认两层别墅</button>
+    <button id="btn-street">街景模式</button><button id="btn-audio" aria-pressed="true">音效：开</button>
+  </div>
+
+  <div class="section-title">1. 当前建筑四面街景照片</div>
+  <div class="btn-group">
+    <button id="btn-face-front" class="primary">上传正面照片</button>
+    <button id="btn-face-left">上传左侧面照片</button>
+    <button id="btn-face-right">上传右侧面照片</button>
+    <button id="btn-face-back">上传背面照片</button>
+  </div>
+
+  <div class="section-title">2. 选中建筑体型与街道摆放位置</div>
+  <div class="slider-row">
+    <label>建筑宽度 (正面):</label>
+    <input id="width-slider" type="range" min="8" max="40" step="1" value="18" />
+    <span class="slider-val" id="width-val">18m</span>
+  </div>
+  <div class="slider-row">
+    <label>建筑进深 (侧面):</label>
+    <input id="length-slider" type="range" min="8" max="40" step="1" value="15" />
+    <span class="slider-val" id="length-val">15m</span>
+  </div>
+  <div class="slider-row">
+    <label>建筑总高度:</label>
+    <input id="height-slider" type="range" min="6" max="32" step="1" value="14" />
+    <span class="slider-val" id="height-val">14m</span>
+  </div>
+  <div class="slider-row">
+    <label>内部楼层数量:</label>
+    <input id="floors-slider" type="range" min="1" max="8" step="1" value="3" />
+    <span class="slider-val" id="floors-val">3层</span>
+  </div>
+  <div class="slider-row">
+    <label>立体浮雕深度:</label>
+    <input id="depth-slider" type="range" min="0.5" max="4.0" step="0.1" value="1.8" />
+    <span class="slider-val" id="depth-val">1.8</span>
+  </div>
+  <div class="slider-row">
+    <label>街道 X 坐标 (左右):</label>
+    <input id="pos-x-slider" type="range" min="-80" max="80" step="1" value="0" />
+    <span class="slider-val" id="pos-x-val">0m</span>
+  </div>
+  <div class="slider-row">
+    <label>街道 Z 坐标 (前后):</label>
+    <input id="pos-z-slider" type="range" min="-80" max="80" step="1" value="0" />
+    <span class="slider-val" id="pos-z-val">0m</span>
+  </div>
+  <div class="slider-row">
+    <label>建筑朝向角度:</label>
+    <input id="rot-y-slider" type="range" min="-180" max="180" step="15" value="0" />
+    <span class="slider-val" id="rot-y-val">0°</span>
+  </div>
+
+  <div class="section-title">3. 整条街道建筑管理 (支持多栋配置叠加)</div>
+  <div class="btn-group">
+    <button id="btn-add-new-slot" class="primary">+ 新建空白建筑位</button>
+    <button id="btn-import-add-cfg" class="accent">导入建筑 / 街道</button>
+    <button id="btn-export-cfg" class="accent">导出当前栋配置</button>
+    <button id="btn-export-street" class="warn">导出整条街道布局</button>
+  </div>
+  <div id="building-list"></div>
+  <div id="notice" role="status">正在初始化 WebGL2…</div>
+
+  <div class="btn-group" style="margin-top:8px;">
+    <button id="btn-reset" class="danger">修复/重置整条街道 (R)</button>
+  </div>
+
+  <input id="file-input" type="file" accept="image/*" style="display:none" />
+  <input id="cfg-input" type="file" accept=".json,application/json" style="display:none" />
+</div>
+
+<div id="status-bar"><span id="mode-label">Villa</span> · WebGL2 | 建筑数: <span id="bldg-count">0</span> | 碎块: <span id="debris-count">0</span> | 结构单元: <span id="cell-count">0</span> | 坍塌: <span id="collapse-count">0</span> | FPS: <span id="fps-val">—</span> | 粒子: <span id="particle-count">0</span></div>
+<canvas id="glcanvas" aria-label="可破坏三维街景"></canvas>
+<div id="fatal" role="alert"></div><div id="play-hint">点击场景开始 · Esc 编辑建筑</div>
+<script>
+window.addEventListener('error', e => {
+  const el=document.getElementById('fatal');
+  el.style.display='block'; el.textContent='引擎运行错误：\n'+(e.message||'未知错误')+'\n请按 F12 查看 Console，或刷新页面。';
+});
+window.addEventListener('unhandledrejection', e => {
+  document.getElementById('notice').textContent='操作失败：'+String(e.reason?.message||e.reason);
+});
+</script>
+
+<script>
+// ==================== 1. 零依赖 3D 向量与矩阵数学库 ====================
+const Mat4 = {
+  create() { return new Float32Array(16); },
+  identity(out) {
+    out.fill(0); out[0] = out[5] = out[10] = out[15] = 1; return out;
+  },
+  perspective(out, fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy / 2);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) / (near - far);
+    out[11] = -1;
+    out[14] = (2 * far * near) / (near - far);
+    return out;
+  },
+  multiply(out, a, b) {
+    const a00=a[0],a01=a[1],a02=a[2],a03=a[3],a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+          a20=a[8],a21=a[9],a22=a[10],a23=a[11],a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+    let b0=b[0],b1=b[1],b2=b[2],b3=b[3];
+    out[0]=b0*a00+b1*a10+b2*a20+b3*a30; out[1]=b0*a01+b1*a11+b2*a21+b3*a31;
+    out[2]=b0*a02+b1*a12+b2*a22+b3*a32; out[3]=b0*a03+b1*a13+b2*a23+b3*a33;
+    b0=b[4];b1=b[5];b2=b[6];b3=b[7];
+    out[4]=b0*a00+b1*a10+b2*a20+b3*a30; out[5]=b0*a01+b1*a11+b2*a21+b3*a31;
+    out[6]=b0*a02+b1*a12+b2*a22+b3*a32; out[7]=b0*a03+b1*a13+b2*a23+b3*a33;
+    b0=b[8];b1=b[9];b2=b[10];b3=b[11];
+    out[8]=b0*a00+b1*a10+b2*a20+b3*a30; out[9]=b0*a01+b1*a11+b2*a21+b3*a31;
+    out[10]=b0*a02+b1*a12+b2*a22+b3*a32; out[11]=b0*a03+b1*a13+b2*a23+b3*a33;
+    b0=b[12];b1=b[13];b2=b[14];b3=b[15];
+    out[12]=b0*a00+b1*a10+b2*a20+b3*a30; out[13]=b0*a01+b1*a11+b2*a21+b3*a31;
+    out[14]=b0*a02+b1*a12+b2*a22+b3*a32; out[15]=b0*a03+b1*a13+b2*a23+b3*a33;
+    return out;
+  },
+  fromTRS(out, pos, rot, scale) {
+// rot = [rx, ry, rz] Euler YXZ
+const [rx, ry, rz] = rot;
+const cx = Math.cos(rx), sx = Math.sin(rx);
+const cy = Math.cos(ry), sy = Math.sin(ry);
+const cz = Math.cos(rz), sz = Math.sin(rz);
+const m00 = cy * cz + sy * sx * sz;
+const m01 = cx * sz;
+const m02 = -sy * cz + cy * sx * sz;
+const m10 = -cy * sz + sy * sx * cz;
+const m11 = cx * cz;
+const m12 = sy * sz + cy * sx * cz;
+const m20 = sy * cx;
+const m21 = -sx;
+const m22 = cy * cx;
+out[0] = m00 * scale[0]; out[1] = m01 * scale[0]; out[2] = m02 * scale[0]; out[3] = 0;
+out[4] = m10 * scale[1]; out[5] = m11 * scale[1]; out[6] = m12 * scale[1]; out[7] = 0;
+out[8] = m20 * scale[2]; out[9] = m21 * scale[2]; out[10] = m22 * scale[2]; out[11] = 0;
+out[12] = pos[0]; out[13] = pos[1]; out[14] = pos[2]; out[15] = 1;
+return out;
+},
+lookAt(out, eye, target, up) {
+let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+let len = Math.hypot(zx, zy, zz) || 1;
+zx /= len; zy /= len; zz /= len;
+let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+len = Math.hypot(xx, xy, xz) || 1;
+xx /= len; xy /= len; xz /= len;
+let yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+out[12] = -(xx*eye[0] + xy*eye[1] + xz*eye[2]);
+out[13] = -(yx*eye[0] + yy*eye[1] + yz*eye[2]);
+out[14] = -(zx*eye[0] + zy*eye[1] + zz*eye[2]);
+out[15] = 1;
+return out;
+}
+};
+function rotateVecByEuler(v, rot) {
+const [rx, ry, rz] = rot;
+let [x, y, z] = v;
+// X
+let c = Math.cos(rx), s = Math.sin(rx);
+let y1 = y * c - z * s, z1 = y * s + z * c;
+y = y1; z = z1;
+// Y
+c = Math.cos(ry); s = Math.sin(ry);
+let x2 = x * c + z * s, z2 = -x * s + z * c;
+x = x2; z = z2;
+// Z
+c = Math.cos(rz); s = Math.sin(rz);
+let x3 = x * c - y * s, y3 = x * s + y * c;
+return [x3, y3, z];
+}
+// ==================== 2. 原生 WebGL2 渲染管线初始化 ====================
+const canvas = document.getElementById('glcanvas');
+const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault(); const el=document.getElementById('fatal');el.style.display='block';el.textContent='WebGL2 上下文丢失，请刷新页面重新加载。';});
+if (!gl) {
+throw new Error('WebGL2 无法初始化。请使用 Chrome / Edge 并启用图形加速。');
+}
+const VS_SRC = `#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uProjView;
+uniform mat4 uModel;
+uniform vec4 uUvRect;
+out vec3 vNorm;
+out vec2 vUv;
+out vec3 vWorldPos;
+void main() {
+vec4 wp = uModel * vec4(aPos, 1.0);
+vWorldPos = wp.xyz;
+vNorm = transpose(inverse(mat3(uModel))) * aNorm;
+vUv = vec2(uUvRect.x + aUv.x * (uUvRect.z - uUvRect.x), uUvRect.y + aUv.y * (uUvRect.w - uUvRect.y));
+gl_Position = uProjView * wp;
+}`;
+const FS_SRC = `#version 300 es
+precision highp float;
+in vec3 vNorm;
+in vec2 vUv;
+in vec3 vWorldPos;
+uniform sampler2D uTex;
+uniform vec4 uColor;
+uniform vec3 uSunDir;
+uniform vec3 uSkyColor;
+uniform vec3 uCameraPos;
+uniform float uUseTex;
+out vec4 fragColor;
+void main() {
+vec3 n = normalize(vNorm);
+float ndotl = max(dot(n, uSunDir), 0.0);
+float hemi = 0.5 + 0.5 * n.y;
+vec3 light = vec3(0.24,0.26,0.29) + vec3(0.35, 0.38, 0.42) * hemi + vec3(1.05, 0.98, 0.88) * ndotl;
+vec4 baseCol = uColor;
+if (uUseTex > 0.5) {
+baseCol *= texture(uTex, vUv);
+}
+vec3 lit = baseCol.rgb * light;
+float dist = length(vWorldPos - uCameraPos);
+float fog = clamp(1.0 - exp(-dist * 0.0042), 0.0, 1.0);
+vec3 finalCol = mix(lit, uSkyColor, fog);
+fragColor = vec4(finalCol, baseCol.a);
+}`;
+function compileShader(type, src) {
+const sh = gl.createShader(type);
+gl.shaderSource(sh, src);
+gl.compileShader(sh);
+if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+throw new Error("Shader compile: " + gl.getShaderInfoLog(sh));
+}
+return sh;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS_SRC));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS_SRC));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("Shader link: " + gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const uProjViewLoc = gl.getUniformLocation(prog, 'uProjView');
+const uModelLoc = gl.getUniformLocation(prog, 'uModel');
+const uUvRectLoc = gl.getUniformLocation(prog, 'uUvRect');
+const uColorLoc = gl.getUniformLocation(prog, 'uColor');
+const uSunDirLoc = gl.getUniformLocation(prog, 'uSunDir');
+const uSkyColorLoc = gl.getUniformLocation(prog, 'uSkyColor');
+const uCameraPosLoc = gl.getUniformLocation(prog, 'uCameraPos');
+const uUseTexLoc = gl.getUniformLocation(prog, 'uUseTex');
+const uTexLoc = gl.getUniformLocation(prog, 'uTex');
+// ==================== 3. 基础 3D 几何体构建（立方体、圆柱体、不规则多面体碎石） ====================
+function createMeshVAO(positions, normals, uvs) {
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const bindBuf = (loc, data, size) => {
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+};
+bindBuf(0, positions, 3);
+bindBuf(1, normals, 3);
+bindBuf(2, uvs, 2);
+gl.bindVertexArray(null);
+return { vao, count: positions.length / 3 };
+}
+function buildBoxGeometry() {
+const p = [], n = [], uv = [];
+const faces = [
+{ dir:[0,0,1], up:[0,1,0], right:[1,0,0] },
+{ dir:[0,0,-1], up:[0,1,0], right:[-1,0,0] },
+{ dir:[-1,0,0], up:[0,1,0], right:[0,0,1] },
+{ dir:[1,0,0], up:[0,1,0], right:[0,0,-1] },
+{ dir:[0,1,0], up:[0,0,-1], right:[1,0,0] },
+{ dir:[0,-1,0], up:[0,0,1], right:[1,0,0] }
+];
+const quad = [[-0.5,-0.5,0,0],[0.5,-0.5,1,0],[0.5,0.5,1,1],[-0.5,-0.5,0,0],[0.5,0.5,1,1],[-0.5,0.5,0,1]];
+for (const f of faces) {
+for (const [qx, qy, u, v] of quad) {
+p.push(
+f.dir[0]*0.5 + f.right[0]*qx + f.up[0]*qy,
+f.dir[1]*0.5 + f.right[1]*qx + f.up[1]*qy,
+f.dir[2]*0.5 + f.right[2]*qx + f.up[2]*qy
+);
+n.push(...f.dir);
+uv.push(u, v);
+}
+}
+return createMeshVAO(p, n, uv);
+}
+function buildCylinderGeometry(segs = 14) {
+const p = [], n = [], uv = [];
+for (let i = 0; i < segs; i++) {
+const a0 = (i / segs) * Math.PI * 2;
+const a1 = ((i + 1) / segs) * Math.PI * 2;
+const x0 = Math.cos(a0) * 0.5, z0 = Math.sin(a0) * 0.5;
+const x1 = Math.cos(a1) * 0.5, z1 = Math.sin(a1) * 0.5;
+// 侧面
+p.push(x0,-0.5,z0, x1,-0.5,z1, x1,0.5,z1, x0,-0.5,z0, x1,0.5,z1, x0,0.5,z0);
+n.push(x0*2,0,z0*2, x1*2,0,z1*2, x1*2,0,z1*2, x0*2,0,z0*2, x1*2,0,z1*2, x0*2,0,z0*2);
+uv.push(0,0, 1,0, 1,1, 0,0, 1,1, 0,1);
+// 顶面
+p.push(0,0.5,0, x0,0.5,z0, x1,0.5,z1);
+n.push(0,1,0, 0,1,0, 0,1,0);
+uv.push(0.5,0.5, 0,1, 1,1);
+p.push(0,-0.5,0,x1,-0.5,z1,x0,-0.5,z0);n.push(0,-1,0,0,-1,0,0,-1,0);uv.push(.5,.5,1,1,0,1);
+}
+return createMeshVAO(p, n, uv);
+}
+function buildRockDebrisGeometry() {
+// 不规则多面体碎石网格，避免规则小方块感
+const p = [], n = [], uv = [];
+const verts = [
+[0, 0.55, 0], [0, -0.52, 0],
+[0.52, 0.12, 0.25], [-0.48, 0.18, 0.32],
+[-0.25, -0.15, -0.52], [0.42, -0.12, -0.38],
+[0.12, 0.22, 0.54], [-0.52, -0.18, -0.15]
+];
+const tris = [
+[0,2,6],[0,6,3],[0,3,7],[0,7,4],[0,4,5],[0,5,2],
+[1,6,2],[1,3,6],[1,7,3],[1,4,7],[1,5,4],[1,2,5]
+];
+for (const [ia, ib, ic] of tris) {
+const a = verts[ia], b = verts[ib], c = verts[ic];
+const ux = b[0]-a[0], uy = b[1]-a[1], uz = b[2]-a[2];
+const vx = c[0]-a[0], vy = c[1]-a[1], vz = c[2]-a[2];
+let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+if(nx*(a[0]+b[0]+c[0])+ny*(a[1]+b[1]+c[1])+nz*(a[2]+b[2]+c[2])<0){nx=-nx;ny=-ny;nz=-nz;}
+p.push(...a, ...b, ...c);
+n.push(nx,ny,nz, nx,ny,nz, nx,ny,nz);
+uv.push(0,0, 1,0, 0.5,1);
+}
+return createMeshVAO(p, n, uv);
+}
+const GEO_BOX = buildBoxGeometry();
+const GEO_CYL = buildCylinderGeometry(14);
+const GEO_ROCK = buildRockDebrisGeometry();
+function buildSphereGeometry(rows=10,cols=16) {
+  const p=[], n=[], uv=[];
+  function v(r,c){const t=r/rows*Math.PI,a=c/cols*Math.PI*2;return [Math.sin(t)*Math.cos(a),Math.cos(t),Math.sin(t)*Math.sin(a),c/cols,1-r/rows];}
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    for(const [rr,cc] of [[r,c],[r+1,c],[r+1,c+1],[r,c],[r+1,c+1],[r,c+1]]){
+      const [x,y,z,u,w]=v(rr,cc);p.push(x*.5,y*.5,z*.5);n.push(x,y,z);uv.push(u,w);
+    }
+  }
+  return createMeshVAO(p,n,uv);
+}
+const GEO_SPHERE = buildSphereGeometry();
+function geometryFor(shape){return shape==='cylinder'?GEO_CYL:shape==='sphere'?GEO_SPHERE:shape==='rock'?GEO_ROCK:GEO_BOX;}
+
+// ==================== 4. 纹理生成器 ====================
+function createGLTextureFromCanvas(canvasEl, repeat = false) {
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvasEl);
+gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+return tex;
+}
+const TEX_BRICK = (() => {
+const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+const ctx = c.getContext('2d');
+ctx.fillStyle = '#e8dfd5'; ctx.fillRect(0, 0, 256, 256);
+ctx.strokeStyle='#b8aea2';ctx.lineWidth=2;
+for(let y=0;y<=256;y+=32){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(256,y);ctx.stroke();
+for(let x=(y%64?32:0);x<256;x+=64){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+32);ctx.stroke();}}
+ctx.fillStyle = 'rgba(170, 155, 140, 0.28)';
+for (let i = 0; i < 600; i++) ctx.fillRect(Math.random()*256, Math.random()*256, 4, 4);
+return createGLTextureFromCanvas(c, true);
+})();
+const TEX_ROOF = (() => {
+const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+const ctx = c.getContext('2d');
+ctx.fillStyle = '#8b3a2b'; ctx.fillRect(0, 0, 256, 256);
+ctx.strokeStyle = '#5e2318'; ctx.lineWidth = 3;
+for (let y = 0; y < 256; y += 32) {
+ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+for (let x = (y % 64 === 0 ? 0 : 16); x < 256; x += 32) {
+ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+}
+}
+return createGLTextureFromCanvas(c, true);
+})();
+const TEX_GROUND = (() => {
+const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+const ctx = c.getContext('2d');
+ctx.fillStyle = '#4e584c'; ctx.fillRect(0, 0, 512, 512);
+ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
+for (let i = 0; i <= 512; i += 64) {
+ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+}
+return createGLTextureFromCanvas(c, true);
+})();
+// ==================== 5. 建筑结构单元与多建筑街道数据 ====================
+let structureCells = [];
+let activeDebris = [];
+const MAX_DEBRIS = 420;
+const MAX_PARTICLES=650;
+const particles=[];
+let audioEnabled=true,audioCtx=null,noiseBuffer=null,lastFire=0;
+const staticDecor=[];
+const imageTextures=new WeakMap();
+let sceneMode = 'villa';
+let streetBuildings = [];
+let selectedBuildingId = null;
+let buildingCounter = 1;
+let pendingUploadFace = 'front';
+class StructureCell {
+constructor({ pos, size, rot = [0,0,0], color = [1,1,1,1], tex = null, uvRect = [0,0,1,1], shape = 'box', hp = 100, buildingId = 'villa' }) {
+this.pos = [...pos];
+this.size = [...size];
+this.rot = [...rot];
+this.color = [...color];
+this.tex = tex;
+this.uvRect = [...uvRect];
+this.shape = shape;
+this.hp = hp;
+this.maxHp = hp;
+this.destroyed = false;
+this.collapsed = false;
+this.isGround = (pos[1] - size[1] * 0.5) <= 0.35;
+this.neighbors = [];
+this.buildingId = buildingId;
+this.bounds = null;
+// 坍塌刚体状态
+this.vel = [0,0,0];
+this.angVel = [0,0,0];
+this.modelMat = Mat4.create();
+this.updateMatrix();
+}
+updateMatrix() {
+Mat4.fromTRS(this.modelMat, this.pos, this.rot, this.size);
+const m=this.modelMat;
+this.bounds=[(Math.abs(m[0])+Math.abs(m[4])+Math.abs(m[8]))*.5,
+(Math.abs(m[1])+Math.abs(m[5])+Math.abs(m[9]))*.5,
+(Math.abs(m[2])+Math.abs(m[6])+Math.abs(m[10]))*.5];
+}
+damage(amount, hitPoint, impulseDir) {
+if (this.destroyed) return;
+this.hp -= amount;
+if (!this.tex && this.color[3] > 0.9) {
+const f = 0.86 + 0.14 * Math.max(0.2, this.hp / this.maxHp);
+this.color[0] *= f; this.color[1] *= f; this.color[2] *= f;
+}
+if (this.hp <= 0) {
+this.shatter(hitPoint, impulseDir);
+}
+}
+shatter(hitPoint, impulseDir) {
+if (this.destroyed) return;
+this.destroyed = true;
+const count = this.shape === 'cylinder' ? 4 : Math.min(4, Math.max(2, Math.floor(this.size[0] * this.size[1] * 1.1)));
+for (let i = 0; i < count; i++) {
+spawnDebris(this, hitPoint, impulseDir);
+}
+}
+convertToDynamic(impulse = [0, -1.5, 0]) {
+if (this.destroyed || this.collapsed) return;
+this.collapsed = true;
+this.vel = [...impulse];
+this.angVel = [(Math.random()-0.5)*1.6, (Math.random()-0.5)*1.6, (Math.random()-0.5)*1.6];
+}
+}
+function spawnDebris(cell, hitPoint, impulseDir) {
+if (activeDebris.length >= MAX_DEBRIS) activeDebris.shift();
+const sx = Math.max(0.24, cell.size[0] * (0.35 + Math.random() * 0.35));
+const sy = Math.max(0.24, cell.size[1] * (0.35 + Math.random() * 0.35));
+const sz = Math.max(0.20, cell.size[2] * (0.45 + Math.random() * 0.45));
+const pos = [
+cell.pos[0] + (Math.random() - 0.5) * cell.size[0] * 0.6,
+cell.pos[1] + (Math.random() - 0.5) * cell.size[1] * 0.6,
+cell.pos[2] + (Math.random() - 0.5) * cell.size[2] * 0.6
+];
+let dx = pos[0] - hitPoint[0], dy = pos[1] - hitPoint[1], dz = pos[2] - hitPoint[2];
+const len = Math.hypot(dx, dy, dz) || 1;
+dx /= len; dy /= len; dz /= len;
+const force = 6 + Math.random() * 9;
+const deb = {
+pos,
+size: [sx, sy, sz],
+rot: [Math.random()*6, Math.random()*6, Math.random()*6],
+vel: [
+(dx + impulseDir[0]*0.4) * force,
+Math.abs(dy) * force + 4.2,
+(dz + impulseDir[2]*0.4) * force
+],
+angVel: [(Math.random()-0.5)*6, (Math.random()-0.5)*6, (Math.random()-0.5)*6],
+color: [...cell.color],
+tex: cell.tex,
+uvRect: [...cell.uvRect],
+life: 20.0, buildingId:cell.buildingId,
+modelMat: Mat4.create()
+};
+Mat4.fromTRS(deb.modelMat, deb.pos, deb.rot, deb.size);
+activeDebris.push(deb);
+}
+// ==================== 6. 结构连通性与支撑坍塌算法 (BFS) ====================
+const GRID=3;
+let solidGrid=new Map();
+function gridKeys(pos,extent,pad=0){
+  const lo=pos.map((x,i)=>Math.floor((x-extent[i]-pad)/GRID)),hi=pos.map((x,i)=>Math.floor((x+extent[i]+pad)/GRID));
+  const keys=[];for(let x=lo[0];x<=hi[0];x++)for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++)keys.push(x+','+y+','+z);
+  return keys;
+}
+function insertGrid(c){
+  for(const k of gridKeys(c.pos,c.bounds,.16)){
+    if(!solidGrid.has(k))solidGrid.set(k,[]);
+    solidGrid.get(k).push(c);
+  }
+}
+function nearby(pos,extent){
+  const found=new Set();
+  for(const k of gridKeys(pos,extent,.16))for(const c of solidGrid.get(k)||[])if(!c.destroyed&&!c.collapsed)found.add(c);
+  return found;
+}
+function refreshSolidGrid(){
+  solidGrid=new Map();
+  for(const c of structureCells)if(!c.destroyed&&!c.collapsed)insertGrid(c);
+}
+function buildConnectivityGraph() {
+  solidGrid=new Map();
+  for(const c of structureCells){
+    c.neighbors=[];c.isGround=c.pos[1]-c.bounds[1]<=.34;
+    if(c.destroyed||c.collapsed)continue;
+    for(const b of nearby(c.pos,c.bounds)){
+      if(b.buildingId!==c.buildingId)continue;
+      const gaps=c.pos.map((v,i)=>Math.abs(v-b.pos[i])-c.bounds[i]-b.bounds[i]);
+      // Contact or short mortar/joint gap; require overlap in at least two axes.
+      if(gaps.every(v=>v<=.22)&&gaps.filter(v=>v<-.025).length>=1){
+        c.neighbors.push(b);b.neighbors.push(c);
+      }
+    }
+    insertGrid(c);
+  }
+}
+
+function evaluateStructuralIntegrity() {
+const supported = new Set();
+const queue = [];
+for (const c of structureCells) {
+if (!c.destroyed && !c.collapsed && c.isGround) {
+supported.add(c);
+queue.push(c);
+}
+}
+let head = 0;
+while (head < queue.length) {
+const curr = queue[head++];
+for (const next of curr.neighbors) {
+if (!next.destroyed && !next.collapsed && !supported.has(next)) {
+{
+supported.add(next);
+queue.push(next);
+}
+}
+}
+}
+for (const c of structureCells) {
+if (!c.destroyed && !c.collapsed && !supported.has(c)) {
+c.convertToDynamic([(Math.random()-0.5)*1.8, -1.2, (Math.random()-0.5)*1.8]);
+}
+}
+}
+function clearAllCells() {
+structureCells = [];
+activeDebris = [];
+rockets.length=0; explosions.length=0; particles.length=0; staticDecor.length=0; solidGrid.clear();
+}
+function removeCellsForBuilding(buildingId) {
+structureCells = structureCells.filter(c => c.buildingId !== buildingId);
+activeDebris=activeDebris.filter(d=>d.buildingId!==buildingId);
+}
+// ==================== 7. 场景 1：精致两层可破坏别墅 ====================
+function buildVillaScene() {
+clearAllCells();
+sceneMode = 'villa';
+const W = 12, D = 10, H1 = 3.6, H2 = 3.4;
+const segX = 10, segZ = 8;
+const cw = W / segX, cd = D / segZ;
+// 二楼楼板（预留楼梯井）
+for (let ix = 0; ix < segX; ix++) {
+for (let iz = 0; iz < segZ; iz++) {
+if (ix >= 6 && ix <= 8 && iz >= 1 && iz <= 4) continue;
+structureCells.push(new StructureCell({
+pos: [-W/2 + (ix+0.5)*cw, H1, -D/2 + (iz+0.5)*cd],
+size: [cw*0.98, 0.28, cd*0.98],
+color: [0.72, 0.75, 0.77, 1.0], hp: 130
+}));
+}
+}
+const addWall = (x0, z0, x1, z1, baseY, h, rows, cols, ops = []) => {
+const dx = (x1 - x0) / cols, dz = (z1 - z0) / cols, dy = h / rows;
+const len = Math.hypot(x1 - x0, z1 - z0) / cols;
+const isX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+for (let r = 0; r < rows; r++) {
+for (let c = 0; c < cols; c++) {
+let type = 'wall';
+for (const op of ops) if (c >= op.c0 && c <= op.c1 && r >= op.r0 && r <= op.r1) type = op.type;
+structureCells.push(new StructureCell({
+pos: [x0 + (c+0.5)*dx, baseY + (r+0.5)*dy, z0 + (c+0.5)*dz],
+size: [isX ? len*0.98 : 0.34, dy*0.98, isX ? 0.34 : len*0.98],
+color: type === 'glass' ? [0.55, 0.82, 0.98, 0.45] : (type === 'door' ? [0.48, 0.30, 0.16, 1] : [1, 1, 1, 1]),
+tex: type === 'wall' ? TEX_BRICK : null,
+hp: type === 'glass' ? 20 : (type === 'door' ? 55 : 95)
+}));
+}
+}
+};
+addWall(-W/2, D/2, W/2, D/2, 0, H1, 4, 10, [
+{ c0:4, c1:5, r0:0, r1:2, type:'door' },
+{ c0:1, c1:2, r0:1, r1:2, type:'glass' },
+{ c0:7, c1:8, r0:1, r1:2, type:'glass' }
+]);
+addWall(-W/2, -D/2, W/2, -D/2, 0, H1, 4, 10, [
+{ c0:2, c1:3, r0:1, r1:2, type:'glass' },
+{ c0:6, c1:7, r0:1, r1:2, type:'glass' }
+]);
+addWall(-W/2, -D/2, -W/2, D/2, 0, H1, 4, 8, [{ c0:3, c1:4, r0:1, r1:2, type:'glass' }]);
+addWall(W/2, -D/2, W/2, D/2, 0, H1, 4, 8, [{ c0:3, c1:4, r0:1, r1:2, type:'glass' }]);
+addWall(-W/2, D/2, W/2, D/2, H1+0.14, H2, 4, 10, [
+{ c0:4, c1:5, r0:0, r1:2, type:'glass' },
+{ c0:1, c1:2, r0:1, r1:2, type:'glass' },
+{ c0:7, c1:8, r0:1, r1:2, type:'glass' }
+]);
+addWall(-W/2, -D/2, W/2, -D/2, H1+0.14, H2, 4, 10, [{ c0:3, c1:6, r0:1, r1:2, type:'glass' }]);
+addWall(-W/2, -D/2, -W/2, D/2, H1+0.14, H2, 4, 8, []);
+addWall(W/2, -D/2, W/2, D/2, H1+0.14, H2, 4, 8, [{ c0:2, c1:5, r0:1, r1:2, type:'glass' }]);
+// 圆柱形承重柱与阳台
+for (const [px, pz] of [[-4.5, D/2+2.2], [-1.8, D/2+2.2], [1.8, D/2+2.2], [4.5, D/2+2.2]]) {
+for (let s = 0; s < 3; s++) {
+structureCells.push(new StructureCell({
+pos: [px, (H1/3)*(s+0.5), pz], size: [0.46, H1/3*0.98, 0.46],
+color: [0.95, 0.93, 0.90, 1], shape: 'cylinder', hp: 110
+}));
+}
+}
+for (let ix = 0; ix < 8; ix++) {
+const bx = -4.5 + (ix + 0.5) * (9 / 8);
+structureCells.push(new StructureCell({ pos: [bx, H1, D/2+1.2], size: [9/8*0.98, 0.28, 2.4], color: [0.72,0.75,0.77,1], hp: 100 }));
+structureCells.push(new StructureCell({ pos: [bx, H1+0.65, D/2+2.25], size: [9/8*0.96, 1.0, 0.12], color: [0.55,0.82,0.98,0.45], hp: 25 }));
+}
+// 倾斜斜屋顶
+const roofBaseY = H1 + H2 + 0.08, pitch = 0.46, steps = 6, cols = 11;
+for (let c = 0; c < cols; c++) {
+const rx = -6.6 + (c + 0.5) * (13.2 / cols);
+for (let s = 0; s < steps; s++) {
+const dist = (s + 0.5) * (6.2 / steps);
+const ry = roofBaseY + (6.2 - dist) * Math.tan(pitch);
+structureCells.push(new StructureCell({ pos: [rx, ry, dist], size: [13.2/cols*0.98, 0.26, 6.2/steps*1.15], rot: [pitch,0,0], tex: TEX_ROOF, hp: 80 }));
+structureCells.push(new StructureCell({ pos: [rx, ry, -dist], size: [13.2/cols*0.98, 0.26, 6.2/steps*1.15], rot: [-pitch,0,0], tex: TEX_ROOF, hp: 80 }));
+}
+}
+// Loft truss, ridge and interior load-bearing posts link roof, floor and foundation.
+for(const x of [-4.6,0,4.6]){
+  for(const z of [-3.8,3.8])for(let j=0;j<6;j++){
+    const h=(H1+H2+.15)/6;
+    structureCells.push(new StructureCell({pos:[x,(j+.5)*h,z],size:[.42,h,.42],color:[.85,.83,.77,1],hp:135,shape:'cylinder'}));
+  }
+  const z=0;
+  for(let j=0;j<3;j++)structureCells.push(new StructureCell({pos:[x,H1+H2+.12+(j+.5)*.92,z],size:[.36,.92,.36],color:[.40,.25,.14,1],hp:85}));
+  structureCells.push(new StructureCell({pos:[x,H1+H2+.08,z],size:[.38,.3,10.2],color:[.40,.25,.14,1],hp:100}));
+}
+// 室内楼梯与家具
+for (let step = 0; step < 10; step++) {
+structureCells.push(new StructureCell({ pos: [3.6, 0.2 + step*0.35, -2.5 + step*0.36], size: [1.4, 0.22, 0.45], color: [0.52,0.32,0.18,1], hp: 75 }));
+}
+structureCells.push(new StructureCell({ pos: [-2.8, 0.45, 1.5], size: [2.2, 0.7, 0.9], color: [0.78,0.48,0.28,1], hp: 50 }));
+structureCells.push(new StructureCell({ pos: [-2.8, 0.35, 0.1], size: [1.3, 0.45, 0.7], color: [0.48,0.30,0.16,1], hp: 45 }));
+structureCells.push(new StructureCell({ pos: [-2.5, 0.75, -2.5], size: [1.8, 0.15, 1.1], color: [0.48,0.30,0.16,1], hp: 45 }));
+for(const dx of [-.7,.7])for(const dz of [-.4,.4])structureCells.push(new StructureCell({pos:[-2.5+dx,.34,-2.5+dz],size:[.12,.68,.12],color:[.48,.30,.16,1],hp:25}));
+structureCells.push(new StructureCell({ pos: [-3.0, H1+0.55, -2.0], size: [2.1, 0.6, 2.3], color: [0.78,0.48,0.28,1], hp: 55 }));
+structureCells.push(new StructureCell({ pos: [2.5, H1+1.25, -3.5], size: [1.6, 2.1, 0.65], color: [0.48,0.30,0.16,1], hp: 65 }));
+addStreetEnvironment();
+buildConnectivityGraph();
+updateStats();
+}
+// ==================== 8. 场景 2：多建筑真实街景重建 ====================
+const PARAM_SPEC={width:[8,40,18],length:[8,40,15],height:[6,32,14],floors:[1,8,3],relief:[.5,4,1.8],posX:[-80,80,0],posZ:[-80,80,0],rotY:[-180,180,0]};
+function sanitizeParams(src={}){
+ const out={};for(const [k,[lo,hi,def]] of Object.entries(PARAM_SPEC)){
+  const n=Number(src?.[k]);out[k]=Number.isFinite(n)&&src?.[k]!=null?Math.min(hi,Math.max(lo,n)):def;
+ }
+ out.floors=Math.round(out.floors);return out;
+}
+function createBuildingRecord(name = null, customParams = null) {
+let autoX = 0;
+if (streetBuildings.length > 0) {
+const last = streetBuildings[streetBuildings.length - 1];
+autoX = last.params.posX + last.params.width * 0.5 + ((customParams?.width||18)/2) + 2;
+if (autoX > 80) autoX = -80;
+}
+const id = 'bldg_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+const record = {
+id,
+name: String(name || `街区建筑 #${buildingCounter++}`).slice(0,100),
+params: sanitizeParams({posX:autoX,...(customParams||{})}),
+faces: { front: null, left: null, right: null, back: null },
+faceDataUrls: { front: null, left: null, right: null, back: null }
+};
+streetBuildings.push(record);
+selectedBuildingId = id;
+return record;
+}
+function getSelectedBuilding() {
+return streetBuildings.find(b => b.id === selectedBuildingId) || null;
+}
+function instantiateSingleBuilding(record) {
+removeCellsForBuilding(record.id);
+const anyImg = record.faces.front || record.faces.left || record.faces.right || record.faces.back;
+const { width: W, length: D, height: H, floors, relief, posX, posZ, rotY } = record.params;
+const halfW = W * 0.5, halfD = D * 0.5;
+const rotRad = (rotY || 0) * Math.PI / 180;
+const pushCell = ({ localPos, size, localRot = [0,0,0], color = [1,1,1,1], tex = null, uvRect = [0,0,1,1], shape = 'box', hp = 100 }) => {
+const [rx, ry, rz] = rotateVecByEuler(localPos, [0, rotRad, 0]);
+structureCells.push(new StructureCell({
+pos: [rx + posX, ry, rz + posZ],
+size,
+rot: [localRot[0], localRot[1] + rotRad, localRot[2]],
+color, tex, uvRect, shape, hp, buildingId: record.id
+}));
+};
+if (!anyImg) {
+const cols = Math.max(6, Math.round(W / 2.2)), rows = Math.max(4, floors * 2);
+const cw = W / cols, ch = H / rows;
+for (let r = 0; r < rows; r++) {
+const py = (r + 0.5) * ch;
+for (let c = 0; c < cols; c++) {
+const lx = -halfW + (c + 0.5) * cw;
+const isWin = r % 2 === 1 && c % 2 === 1;
+pushCell({ localPos: [lx, py, halfD], size: [cw*0.98, ch*0.98, 0.45], color: isWin ? [0.55,0.82,0.98,0.45] : [1,1,1,1], tex: isWin ? null : TEX_BRICK, hp: isWin ? 25 : 95 });
+pushCell({ localPos: [lx, py, -halfD], size: [cw*0.98, ch*0.98, 0.45], color: [0.72,0.75,0.77,1], hp: 95 });
+}
+}
+buildConcreteSide('left', halfW, halfD, H, pushCell);
+buildConcreteSide('right', halfW, halfD, H, pushCell);
+} else {
+const buildFacade = (img, side) => {
+const c = document.createElement('canvas');
+const maxW = 1024;
+const sc = Math.min(1, maxW / img.width);
+c.width = Math.max(1,Math.floor(img.width * sc));
+c.height = Math.max(1,Math.floor(img.height * sc));
+const ctx = c.getContext('2d');
+ctx.drawImage(img, 0, 0, c.width, c.height);
+const imgData = ctx.getImageData(0, 0, c.width, c.height).data;
+let glTex=imageTextures.get(img);
+if(!glTex){glTex=createGLTextureFromCanvas(c,false);imageTextures.set(img,glTex);}
+const getPx = (x, y) => {
+ x=Math.max(0,Math.min(c.width-1,x));y=Math.max(0,Math.min(c.height-1,y));
+ const idx=(y*c.width+x)*4;
+ return [imgData[idx],imgData[idx+1],imgData[idx+2]];
+};
+// Top-connected sky heuristic: never remove similarly-colored pixels lower in the wall.
+const skySamples=[0,.25,.5,.75,1].map(f=>getPx(Math.round(f*(c.width-1)),0));
+const skyLike=(r,g,b)=>skySamples.some(([sr,sg,sb])=>Math.hypot(r-sr,g-sg,b-sb)<48&&(b>120&&b>r*1.04||Math.min(r,g,b)>205));
+const skyDepth=new Uint16Array(c.width);
+for(let x=0;x<c.width;x++){
+ let y=0,miss=0;for(;y<c.height*.55;y++){if(skyLike(...getPx(x,y)))miss=0;else if(++miss>2)break;}
+ skyDepth[x]=Math.max(0,y-miss);
+}
+
+const isFB = side === 'front' || side === 'back';
+const span = isFB ? W : D;
+const cols = Math.min(24, Math.max(10, Math.round(span * 1.05)));
+const rows = Math.min(20, Math.max(8, Math.round(H * 1.05)));
+const cSpan = span / cols, cH = H / rows;
+for (let r = 0; r < rows; r++) {
+const v0 = r / rows, v1 = (r + 1) / rows, py = (r + 0.5) * cH;
+for (let col = 0; col < cols; col++) {
+const u0 = col / cols, u1 = (col + 1) / cols;
+const sx0 = Math.floor(u0 * c.width), sx1 = Math.max(sx0 + 1, Math.floor(u1 * c.width));
+const sy0 = Math.floor((1 - v1) * c.height), sy1 = Math.max(sy0 + 1, Math.floor((1 - v0) * c.height));
+let sr = 0, sg = 0, sb = 0, cnt = 0, minL = 255, maxL = 0;
+for (let y = sy0; y < sy1; y += 2) {
+for (let x = sx0; x < sx1; x += 2) {
+const [pr, pg, pb] = getPx(x, y);
+sr += pr; sg += pg; sb += pb; cnt++;
+const l = 0.299*pr + 0.587*pg + 0.114*pb;
+if (l < minL) minL = l;
+if (l > maxL) maxL = l;
+}
+}
+const ar = sr/cnt, ag = sg/cnt, ab = sb/cnt;
+let skyCount=0,total=0;
+for(let x=sx0;x<sx1;x+=Math.max(1,Math.floor((sx1-sx0)/6))){
+ total++;if(skyDepth[Math.min(c.width-1,x)]>=sy1-1)skyCount++;
+}
+if(total&&skyCount/total>.80)continue;
+const lum = (0.299*ar + 0.587*ag + 0.114*ab) / 255;
+const contrast = (maxL - minL) / 255;
+const depth = Math.max(0.32, (0.35 + lum * 0.42 + contrast * 0.32) * relief);
+const shift = (lum - 0.42) * 0.45 * relief;
+const isGlass = lum < 0.24 && contrast < 0.25;
+const offset = -span * 0.5 + (col + 0.5) * cSpan;
+let localPos, size, localRot;
+if (side === 'front') { localPos = [offset, py, halfD + shift]; size = [cSpan*0.985, cH*0.985, depth]; localRot = [0,0,0]; }
+else if (side === 'back') { localPos = [-offset, py, -halfD - shift]; size = [cSpan*0.985, cH*0.985, depth]; localRot = [0, Math.PI, 0]; }
+else if (side === 'left') { localPos = [-halfW - shift, py, offset]; size = [cSpan*0.985, cH*0.985, depth]; localRot = [0, -Math.PI*0.5, 0]; }
+else { localPos = [halfW + shift, py, -offset]; size = [cSpan*0.985, cH*0.985, depth]; localRot = [0, Math.PI*0.5, 0]; }
+pushCell({ localPos, size, localRot, tex: glTex, uvRect: [u0, v0, u1, v1], hp: isGlass ? 35 : 105 });
+}
+}
+};
+buildFacade(record.faces.front || anyImg, 'front');
+if (record.faces.left) buildFacade(record.faces.left, 'left'); else buildConcreteSide('left', halfW, halfD, H, pushCell);
+if (record.faces.right)
+buildFacade(record.faces.right, 'right'); else buildConcreteSide('right', halfW, halfD, H, pushCell);
+if (record.faces.back) buildFacade(record.faces.back, 'back'); else buildConcreteSide('back', halfW, halfD, H, pushCell);
+}
+// 内部楼板
+const fStep = H / floors;
+const gx = Math.max(4, Math.round(W / 2.6)), gz = Math.max(4, Math.round(D / 2.6));
+const sw = (W - 0.8) / gx, sd = (D - 0.8) / gz;
+for (let f = 1; f <= floors; f++) {
+const fy = f * fStep;
+for (let ix = 0; ix < gx; ix++) {
+for (let iz = 0; iz < gz; iz++) {
+pushCell({
+localPos: [-(W-0.8)*0.5 + (ix+0.5)*sw, fy, -(D-0.8)*0.5 + (iz+0.5)*sd],
+size: [sw*0.98, 0.32, sd*0.98],
+color: [0.72, 0.75, 0.77, 1], hp: 125
+});
+}
+}
+}
+// 内部圆柱形承重柱
+const pxCnt = Math.max(2, Math.min(5, Math.round(W / 6))), pzCnt = Math.max(2, Math.min(5, Math.round(D / 6)));
+const segs = Math.max(3, floors * 2);
+for (let ix = 0; ix < pxCnt; ix++) {
+const px = -halfW*0.78 + ix * ((halfW*1.56) / (pxCnt - 1));
+for (let iz = 0; iz < pzCnt; iz++) {
+const pz = -halfD*0.78 + iz * ((halfD*1.56) / (pzCnt - 1));
+for (let r = 0; r < segs; r++) {
+const sh = H / segs;
+pushCell({ localPos: [px, (r+0.5)*sh, pz], size: [0.55, sh*0.98, 0.55], color: [0.95,0.93,0.90,1], shape: 'cylinder', hp: 115 });
+}
+}
+}
+}
+function buildConcreteSide(side, halfW, halfD, H, pushFn) {
+const isBack = side === 'back';
+const span = isBack ? halfW * 2 : halfD * 2;
+const cols = Math.max(6, Math.round(span / 1.8)), rows = Math.max(5, Math.round(H / 1.8));
+const cw = span / cols, ch = H / rows;
+for (let r = 0; r < rows; r++) {
+const py = (r + 0.5) * ch;
+for (let c = 0; c < cols; c++) {
+const off = -span * 0.5 + (c + 0.5) * cw;
+if (isBack) pushFn({ localPos: [off, py, -halfD], size: [cw*0.98, ch*0.98, 0.42], color: [0.72,0.75,0.77,1], hp: 100 });
+else if (side === 'left') pushFn({ localPos: [-halfW, py, off], size: [0.42, ch*0.98, cw*0.98], color: [0.72,0.75,0.77,1], hp: 100 });
+else pushFn({ localPos: [halfW, py, off], size: [0.42, ch*0.98, cw*0.98], color: [0.72,0.75,0.77,1], hp: 100 });
+}
+}
+}
+function rebuildEntireStreet(createDefault=true) {
+clearAllCells();
+sceneMode = 'street';
+if (createDefault && streetBuildings.length === 0) createBuildingRecord('街区建筑 #1');
+for (const b of streetBuildings) instantiateSingleBuilding(b);
+addStreetEnvironment();
+buildConnectivityGraph();
+renderBuildingListUI();
+updateStats();
+}
+// ==================== Offline street props / procedural effects ====================
+function addStreetEnvironment(){
+  const add=(id,pos,size,color,shape='box',rot=[0,0,0],hp=55)=>structureCells.push(new StructureCell({buildingId:'prop:'+id,pos,size,color,shape,rot,hp}));
+  const decor=(pos,size,color)=>{const modelMat=Mat4.create();Mat4.fromTRS(modelMat,pos,[0,0,0],size);staticDecor.push({modelMat,color});};
+  for(const z of [11.7,28.3]){
+    decor([0,.075,z],[220,.15,2.6],[.64,.62,.57,1]);
+    decor([0,.13,z+(z<20?1:-1)],[220,.26,.20],[.83,.79,.68,1]);
+  }
+  for(let x=-104;x<106;x+=6)decor([x,.031,20],[3,.014,.13],[.94,.88,.66,1]);
+  for(let x=-84;x<=84;x+=16){
+    for(const z of [11.4,28.8]){
+      const k='lamp-'+x+'-'+z;
+      add(k,[x,.25,z],[.52,.5,.52],[.30,.33,.34,1],'cylinder');
+      for(let j=0;j<4;j++)add(k,[x,.5+(j+.5)*1.35,z],[.15,1.35,.15],[.27,.33,.35,1],'cylinder');
+      add(k,[x,5.93,z+(z<20?.56:-.56)],[.14,.17,1.20],[.27,.33,.35,1]);
+      add(k,[x,5.90,z+(z<20?1.14:-1.14)],[.46,.18,.66],[.91,.84,.55,1],'sphere');
+    }
+  }
+  for(let x=-77;x<=80;x+=19){
+    const z=29.65,k='tree-'+x;
+    for(let j=0;j<3;j++)add(k,[x,.6+j*1.2,z],[.34,1.2,.34],[.40,.24,.12,1],'cylinder');
+    for(const [dx,dy,dz] of [[0,0,0],[-.86,.35,.45],[.75,.55,.36],[0,1.12,-.35],[-.45,.25,-.8],[.65,.15,-.7]]){
+      add(k,[x+dx,3.65+dy,z+dz],[2.15,2.05,2.15],[.19+Math.random()*.08,.39+Math.random()*.12,.18,1],'sphere',[0,0,0],28);
+    }
+  }
+  for(let x=-70;x<80;x+=23){
+    const z=12.3,k='hydrant-'+x;
+    add(k,[x,.13,z],[.5,.26,.5],[.55,.08,.06,1],'cylinder');
+    add(k,[x,.55,z],[.38,.72,.38],[.76,.10,.06,1],'cylinder');
+    add(k,[x,.99,z],[.48,.30,.48],[.8,.12,.08,1],'sphere');
+    add(k,[x,.63,z],[.78,.24,.24],[.8,.12,.08,1],'cylinder',[0,0,Math.PI/2]);
+  }
+  const colors=[[.12,.36,.58,1],[.65,.14,.12,1],[.76,.78,.8,1],[.22,.27,.29,1],[.71,.56,.20,1]];
+  for(let j=0;j<10;j++){
+    const x=-63+j*14,z=j%2?24:15.6,k='car-'+j,col=colors[j%colors.length];
+    // Segmented car chassis, hood, cabin, glass, wheels and lights.
+    add(k,[x,.43,z],[4.25,.42,1.70],col,'box',[0,0,0],85);
+    add(k,[x-1.37,.78,z],[1.45,.36,1.65],col,'box');
+    add(k,[x+1.46,.78,z],[1.28,.36,1.65],col,'box');
+    add(k,[x,.94,z],[1.58,.38,1.63],col,'box');
+    add(k,[x,1.32,z],[1.85,.54,1.48],[.19,.32,.39,.86],'box');
+    add(k,[x,1.64,z],[1.72,.16,1.48],col,'box');
+    for(const dx of [-1.35,1.35])for(const dz of [-.82,.82])
+      add(k,[x+dx,.34,z+dz],[.64,.28,.64],[.10,.11,.12,1],'cylinder',[Math.PI/2,0,0],45);
+    for(const dz of [-.56,.56]){
+      add(k,[x-2.13,.73,z+dz],[.10,.19,.35],[.95,.92,.70,1]);
+      add(k,[x+2.13,.69,z+dz],[.10,.18,.30],[.80,.12,.08,1]);
+    }
+  }
+}
+function note(msg){document.getElementById('notice').textContent=msg;}
+function initAudio(){
+ if(!audioEnabled)return;
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  if(!audioCtx){audioCtx=new AC();noiseBuffer=audioCtx.createBuffer(1,audioCtx.sampleRate*2,audioCtx.sampleRate);const d=noiseBuffer.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
+  if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+ }catch(e){note('音效不可用：'+e.message);}
+}
+function playEffect(kind){
+ if(!audioEnabled||!audioCtx||audioCtx.state!=='running'||!noiseBuffer)return;
+ const t=audioCtx.currentTime;const duration=kind==='boom'?.83:kind==='glass'?.32:.17;
+ const noise=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),gain=audioCtx.createGain();
+ noise.buffer=noiseBuffer;filter.type=kind==='glass'?'highpass':'lowpass';filter.frequency.setValueAtTime(kind==='glass'?2400:kind==='boom'?430:850,t);
+ gain.gain.setValueAtTime(kind==='boom'?.27:kind==='glass'?.10:.10,t);
+ gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+ noise.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);
+ noise.start(t);noise.stop(t+duration);
+ if(kind==='boom'){
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.setValueAtTime(95,t);o.frequency.exponentialRampToValueAtTime(28,t+.38);g.gain.setValueAtTime(.20,t);g.gain.exponentialRampToValueAtTime(.001,t+.47);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.49);
+ }
+}
+function emitParticle(kind,pos,vel){
+ if(particles.length>=MAX_PARTICLES)particles.shift();
+ const smoke=kind==='smoke',flame=kind==='flame';
+ const life=smoke?1.6+Math.random()*1.1:flame?.25+Math.random()*.48:.35+Math.random()*.3;
+ particles.push({kind,pos:[...pos],vel:[...vel],age:0,life,size:smoke?.42+Math.random()*.35:.12+Math.random()*.22,modelMat:Mat4.create()});
+}
+function burst(pos){
+ for(let i=0;i<45;i++){
+  const a=Math.random()*Math.PI*2,v=2+Math.random()*8;
+  emitParticle('flame',pos,[Math.cos(a)*v,Math.random()*6,Math.sin(a)*v]);
+ }
+ for(let i=0;i<42;i++){
+  const a=Math.random()*Math.PI*2,v=.5+Math.random()*4;
+  emitParticle('smoke',pos,[Math.cos(a)*v,1.4+Math.random()*3,Math.sin(a)*v]);
+ }
+}
+function updateParticles(dt){
+ for(let i=particles.length-1;i>=0;i--){
+  const p=particles[i];p.age+=dt;if(p.age>=p.life){particles.splice(i,1);continue;}
+  const k=p.age/p.life;
+  p.vel[1]+=(p.kind==='smoke'?1.2:-1.6)*dt;p.vel[0]*=Math.pow(.35,dt);p.vel[2]*=Math.pow(.35,dt);
+  for(let j=0;j<3;j++)p.pos[j]+=p.vel[j]*dt;
+  p.pos[1]=Math.max(.12,p.pos[1]);
+  const size=p.size*(p.kind==='smoke'?1+2.8*k:1+.8*k);
+  Mat4.fromTRS(p.modelMat,p.pos,[0,p.age,0],[size,size,size]);
+ }
+}
+
+// ==================== 9. 角色操作、火箭筒射击与爆炸破坏 ====================
+const player = { pos: [0, 1.8, 22], vel:[0,0,0], yaw: 0, pitch: 0.08, onGround: false, thirdPerson: false };
+const keys = {};
+const rockets = [];
+const explosions = [];
+window.addEventListener('keydown', e=>{
+ if(['INPUT','TEXTAREA','BUTTON'].includes(e.target?.tagName))return;
+ if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
+ keys[e.code]=true;
+ if(!e.repeat&&e.code==='KeyV')toggleCameraView();
+ if(!e.repeat&&e.code==='KeyR')resetCurrentScene();
+});
+window.addEventListener('keyup',e=>{keys[e.code]=false;});
+function releaseKeys(){for(const key in keys)keys[key]=false;}
+window.addEventListener('blur',releaseKeys);
+document.addEventListener('pointerlockchange',()=>{
+ releaseKeys();document.getElementById('play-hint').textContent=document.pointerLockElement===canvas?'WASD · 鼠标瞄准 · 左键发射 · Esc 退出':'点击场景开始 · Esc 编辑建筑';
+});
+document.addEventListener('pointerlockerror',()=>note('浏览器没有允许锁定鼠标，点击独立 HTML 页面重试。'));
+canvas.addEventListener('click',()=>{
+ initAudio();
+ if(document.pointerLockElement!==canvas){
+  try{const p=canvas.requestPointerLock();if(p?.catch)p.catch(()=>note('无法锁定鼠标。请在 Chrome / Edge 中单独打开 HTML。'));}catch(e){note(e.message);}
+ }else fireRocket();
+});
+
+document.addEventListener('mousemove', (e) => {
+if (document.pointerLockElement === canvas) {
+player.yaw -= e.movementX * 0.0022;
+player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - e.movementY * 0.0022));
+}
+});
+function getForwardDir() {
+const cp = Math.cos(player.pitch);
+return [-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp];
+}
+function fireRocket() {
+const now=performance.now();if(now-lastFire<220)return;lastFire=now;
+playEffect('launch');
+const dir = getForwardDir();
+const pos = [player.pos[0] + dir[0]*0.8, player.pos[1] - 0.15 + dir[1]*0.8, player.pos[2] + dir[2]*0.8];
+rockets.push({ pos, dir, speed: 50, life: 4.5, trail: 0, modelMat: Mat4.create() });
+}
+function rayAABBIntersect(ro,rd,boxPos,boxSize){
+ let near=0,far=Infinity;
+ for(let i=0;i<3;i++){
+  const lo=boxPos[i]-boxSize[i]*.5,hi=boxPos[i]+boxSize[i]*.5;
+  if(Math.abs(rd[i])<1e-8){if(ro[i]<lo||ro[i]>hi)return null;continue;}
+  let a=(lo-ro[i])/rd[i],b=(hi-ro[i])/rd[i];if(a>b)[a,b]=[b,a];
+  near=Math.max(near,a);far=Math.min(far,b);if(far<near)return null;
+ }
+ return near;
+}
+function rayCellIntersect(ro,rd,c){
+ const m=c.modelMat,d=ro.map((v,i)=>v-c.pos[i]);
+ const local=(v)=>[0,1,2].map(i=>(v[0]*m[i*4]+v[1]*m[i*4+1]+v[2]*m[i*4+2])/c.size[i]);
+ return rayAABBIntersect(local(d),local(rd),[0,0,0],c.size);
+}
+
+function triggerExplosion(center, impactDir) {
+const radius = 3.2;
+burst(center);playEffect("boom");let glassBroken=false;
+explosions.push({ pos: [...center], age: 0, maxAge: 0.36, maxScale: radius * 1.9, modelMat: Mat4.create() });
+let anyDestroyed = false;
+for (const c of structureCells) {
+if (c.destroyed) continue;
+const dist = Math.hypot(...c.pos.map((v,i)=>Math.max(0,Math.abs(v-center[i])-c.bounds[i]*.7)));
+if (dist <= radius) {
+const falloff = 1.0 - dist / radius;
+const wasAlive = !c.destroyed;
+c.damage(165 * falloff, center, impactDir);
+if (wasAlive && c.destroyed) {anyDestroyed = true;if(c.color[3]<.95)glassBroken=true;}
+if (!c.destroyed && c.collapsed) {
+const len = Math.hypot(...c.pos.map((v,i)=>v-center[i]))||1;
+c.vel[0] += ((c.pos[0]-center[0])/len) * 9 * falloff;
+c.vel[1] += 4.5 * falloff;
+c.vel[2] += ((c.pos[2]-center[2])/len) * 9 * falloff;
+}
+}
+}
+for (const d of activeDebris) {
+const dist = Math.hypot(d.pos[0]-center[0], d.pos[1]-center[1], d.pos[2]-center[2]);
+if (dist < radius * 1.5) {
+const len = dist || 1;
+const f = (1 - dist / (radius * 1.5)) * 10;
+d.vel[0] += ((d.pos[0]-center[0])/len) * f;
+d.vel[1] += Math.abs((d.pos[1]-center[1])/len) * f + 4;
+d.vel[2] += ((d.pos[2]-center[2])/len) * f;
+}
+}
+if (anyDestroyed) {evaluateStructuralIntegrity();refreshSolidGrid();}
+if(glassBroken)playEffect("glass");
+updateStats();
+}
+// ==================== 10. UI 控制与多建筑配置导入/导出 ====================
+function toggleCameraView() {
+player.thirdPerson = !player.thirdPerson;
+document.getElementById('btn-view').textContent = `视角: ${player.thirdPerson ? '第三人称' : '第一人称'} (V)`;
+}
+function resetCurrentScene() {
+clearTimeout(sliderTimer);
+if (sceneMode === 'street') rebuildEntireStreet();
+else buildVillaScene();
+}
+document.getElementById('btn-view').addEventListener('click', toggleCameraView);
+document.getElementById('btn-villa').addEventListener('click', () => {
+clearTimeout(sliderTimer);buildVillaScene();
+player.pos = [0,1.8,22];player.vel=[0,0,0];player.yaw=0;player.pitch=.08;
+});
+document.getElementById('btn-reset').addEventListener('click', resetCurrentScene);
+document.getElementById('btn-street').addEventListener('click',()=>{rebuildEntireStreet();const b=getSelectedBuilding();if(b){syncUIFromBuilding(b);focusBuilding(b);}});
+document.getElementById('btn-audio').addEventListener('click',()=>{
+ audioEnabled=!audioEnabled;const b=document.getElementById('btn-audio');b.textContent='音效：'+(audioEnabled?'开':'关');b.setAttribute('aria-pressed',String(audioEnabled));if(audioEnabled)initAudio();
+});
+function focusBuilding(b){
+ if(sceneMode!=='street')rebuildEntireStreet();
+ selectedBuildingId=b.id;syncUIFromBuilding(b);renderBuildingListUI();
+ const a=b.params.rotY*Math.PI/180;
+ const d=b.params.length/2+Math.max(9,b.params.width*.65,b.params.height*.9);
+ player.pos=[b.params.posX+Math.sin(a)*d,1.8,b.params.posZ+Math.cos(a)*d];
+ player.vel=[0,0,0];player.yaw=a;player.pitch=Math.atan2(b.params.height*.4-1.8,d);player.onGround=false;
+ note('已聚焦：'+b.name);
+}
+
+const sliderMap = [
+{ id: 'width-slider', valId: 'width-val', key: 'width', unit: 'm' },
+{ id: 'length-slider', valId: 'length-val', key: 'length', unit: 'm' },
+{ id: 'height-slider', valId: 'height-val', key: 'height', unit: 'm' },
+{ id: 'floors-slider', valId: 'floors-val', key: 'floors', unit: '层', isInt: true },
+{ id: 'depth-slider', valId: 'depth-val', key: 'relief', unit: '' },
+{ id: 'pos-x-slider', valId: 'pos-x-val', key: 'posX', unit: 'm' },
+{ id: 'pos-z-slider', valId: 'pos-z-val', key: 'posZ', unit: 'm' },
+{ id: 'rot-y-slider', valId: 'rot-y-val', key: 'rotY', unit: '°' }
+];
+let sliderTimer=0;
+sliderMap.forEach(({ id, valId, key, unit, isInt }) => {
+const el = document.getElementById(id);
+const valEl = document.getElementById(valId);
+el.addEventListener('input', () => {
+const val = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
+valEl.textContent = val + unit;
+let b = getSelectedBuilding();
+if (!b) b = createBuildingRecord();
+b.params[key] = val;
+clearTimeout(sliderTimer);
+sliderTimer=setTimeout(()=>{
+ if(!streetBuildings.includes(b))return;
+ if(sceneMode!=='street')rebuildEntireStreet();
+ else{instantiateSingleBuilding(b);buildConnectivityGraph();renderBuildingListUI();updateStats();}
+},75);
+});
+});
+
+function syncUIFromBuilding(rec) {
+if (!rec) return;
+sliderMap.forEach(({ id, valId, key, unit }) => {
+const v = rec.params[key] ?? 0;
+document.getElementById(id).value = v;
+document.getElementById(valId).textContent = v + unit;
+});
+const labels = { front: '正面', left: '左侧面', right: '右侧面', back: '背面' };
+['front', 'left', 'right', 'back'].forEach(f => {
+const btn = document.getElementById(`btn-face-${f}`);
+if (rec.faces[f]) { btn.classList.add('uploaded'); btn.textContent = `✓ ${labels[f]}已上传`; }
+else { btn.classList.remove('uploaded'); btn.textContent = `上传${labels[f]}照片`; }
+});
+}
+function renderBuildingListUI() {
+const listEl = document.getElementById('building-list');
+listEl.innerHTML = '';
+document.getElementById('bldg-count').textContent = sceneMode==='villa'?1:streetBuildings.length;
+if (streetBuildings.length === 0) {
+listEl.innerHTML = '暂无街区建筑，可上传照片或导入 .json 配置';
+return;
+}
+streetBuildings.forEach(b => {
+const item = document.createElement('div');
+item.className = 'b-item' + (b.id === selectedBuildingId ? ' active' : '');
+const title = document.createElement('span');
+title.className = 'b-item-title';
+title.textContent = `${b.name} · ${b.params.width} × ${b.params.length}m · X ${b.params.posX}`;
+title.title=title.textContent;
+const delBtn = document.createElement('button');
+delBtn.className = 'b-mini-btn';
+delBtn.textContent = '删除';
+delBtn.addEventListener('click', (e) => {
+e.stopPropagation();
+removeCellsForBuilding(b.id);
+streetBuildings = streetBuildings.filter(x => x.id !== b.id);
+if (selectedBuildingId === b.id) {
+selectedBuildingId = streetBuildings.length > 0 ? streetBuildings[0].id : null;
+if (selectedBuildingId) syncUIFromBuilding(getSelectedBuilding());
+else for(const f of ["front","left","right","back"]){const btn=document.getElementById("btn-face-"+f);btn.classList.remove("uploaded");btn.textContent="上传"+({front:"正面",left:"左侧面",right:"右侧面",back:"背面"}[f])+"照片";}
+}
+buildConnectivityGraph();
+renderBuildingListUI();
+updateStats();
+});
+item.appendChild(title);
+const rename=document.createElement('button');rename.className='b-mini-btn';rename.textContent='重命名';
+rename.addEventListener('click',e=>{e.stopPropagation();const val=prompt('建筑名称',b.name);if(val?.trim()){b.name=val.trim().slice(0,100);renderBuildingListUI();}});
+const focus=document.createElement('button');focus.className='b-mini-btn';focus.textContent='聚焦 / 传送';
+focus.addEventListener('click',e=>{e.stopPropagation();focusBuilding(b);});
+item.append(rename,focus,delBtn);
+item.addEventListener('click', () => {
+selectedBuildingId = b.id;
+syncUIFromBuilding(b);
+renderBuildingListUI();
+});
+listEl.appendChild(item);
+});
+}
+const fileInput = document.getElementById('file-input');
+['front', 'left', 'right', 'back'].forEach(face => {
+document.getElementById(`btn-face-${face}`).addEventListener('click', () => {
+if (document.pointerLockElement) document.exitPointerLock();
+pendingUploadFace = face;
+fileInput.value = '';
+fileInput.click();
+});
+});
+function compressImageToDataUrl(img, maxDim = 1024) {
+const c = document.createElement('canvas');
+const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+c.width = Math.max(1,Math.floor(img.width * sc)); c.height = Math.max(1,Math.floor(img.height * sc));
+c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+return c.toDataURL('image/jpeg', 0.84);
+}
+function loadFaceFromDataUrl(rec,dataUrl,face){
+ return new Promise((resolve,reject)=>{
+  if(!dataUrl){rec.faces[face]=null;rec.faceDataUrls[face]=null;resolve();return;}
+  if(typeof dataUrl!=='string'||!/^data:image\/(jpeg|png|webp|gif|bmp|avif|x-icon);base64,/i.test(dataUrl)||dataUrl.length>40_000_000){
+   reject(new Error('仅接受本地 Base64 图片（PNG/JPEG/WebP 等），不接受网络地址或过大图片。'));return;
+  }
+  const img=new Image();
+  img.onload=()=>{try{
+   const compressed=compressImageToDataUrl(img);
+   const compact=new Image();compact.onload=()=>{rec.faces[face]=compact;rec.faceDataUrls[face]=compressed;resolve();};compact.onerror=()=>reject(new Error('图片压缩失败'));compact.src=compressed;
+  }catch(e){reject(e);}};
+  img.onerror=()=>reject(new Error('图片无法解码，请换一张 JPG 或 PNG。'));img.src=dataUrl;
+ });
+}
+function readPhoto(file){
+ return new Promise((resolve,reject)=>{if(!file||file.size>28*1024*1024){reject(new Error('照片大小须小于 28 MB'));return;}
+ const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('读取照片失败'));reader.readAsDataURL(file);});
+}
+async function uploadPhoto(file,face){
+ try{
+  note('正在处理照片…');
+  const data=await readPhoto(file),b=getSelectedBuilding(),temp={faces:{},faceDataUrls:{}};
+  await loadFaceFromDataUrl(temp,data,face);
+  const rec=b&&streetBuildings.includes(b)?b:createBuildingRecord();
+  rec.faces[face]=temp.faces[face];rec.faceDataUrls[face]=temp.faceDataUrls[face];
+  selectedBuildingId=rec.id;syncUIFromBuilding(rec);
+  if(sceneMode!=='street'){rebuildEntireStreet();focusBuilding(rec);}else{instantiateSingleBuilding(rec);buildConnectivityGraph();renderBuildingListUI();updateStats();}
+  note('照片已应用：'+rec.name);
+ }catch(e){note('照片导入失败：'+e.message);}
+}
+fileInput.addEventListener('change',e=>{if(e.target.files?.[0])uploadPhoto(e.target.files[0],pendingUploadFace);});
+
+document.getElementById('btn-add-new-slot').addEventListener('click', () => {
+if(streetBuildings.length>=24){note('已达到 24 栋建筑上限');return;}
+const b = createBuildingRecord();
+syncUIFromBuilding(b);
+if (sceneMode !== 'street') rebuildEntireStreet();
+else { instantiateSingleBuilding(b); buildConnectivityGraph(); renderBuildingListUI(); updateStats(); }
+});
+document.getElementById('btn-export-cfg').addEventListener('click', () => {
+const b = getSelectedBuilding();
+if (!b) { alert('请先创建或选中一栋建筑！'); return; }
+downloadJson({ version: '2.0', type: 'single-street-building', name: b.name, params: { ...b.params }, faces: { ...b.faceDataUrls } }, `${b.name.replace(/\s+/g, '_')}_config.json`);
+});
+document.getElementById('btn-export-street').addEventListener('click', () => {
+if (streetBuildings.length === 0) { alert('当前街道没有任何建筑可导出！'); return; }
+downloadJson({
+version: '2.0', type: 'multi-building-street-layout', timestamp: new Date().toISOString(),
+buildings: streetBuildings.map(b => ({ name: b.name, params: { ...b.params }, faces: { ...b.faceDataUrls } }))
+}, `full_street_layout_${Date.now()}.json`);
+});
+function downloadJson(obj, filename) {
+const url = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a);a.click();a.remove();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const cfgInput = document.getElementById('cfg-input');
+document.getElementById('btn-import-add-cfg').addEventListener('click', () => {
+if (document.pointerLockElement) document.exitPointerLock();
+cfgInput.value = ''; cfgInput.click();
+});
+async function importConfigFile(file){
+ if(!file)return;
+ try{
+  if(file.size>120*1024*1024)throw new Error('配置文件过大');
+  const cfg=JSON.parse(await file.text());
+  const multi=cfg?.type==='multi-building-street-layout';
+  const items=multi?cfg.buildings:[cfg];
+  if(!Array.isArray(items)||!items.length||items.length>24||items.some(i=>!i||typeof i!=='object'||(!i.params&&!i.faces)))throw new Error('不支持的建筑配置（最多 24 栋）');
+  note('正在验证配置和图片…');
+  // Decode all images before modifying the current scene.
+  const incoming=[];
+  for(const item of items){
+   const rec={id:'bldg_'+Date.now()+'_'+Math.random().toString(36).slice(2,10),
+    name:String(item.name||file.name.replace(/\.json$/i,'')).slice(0,100),
+    params:sanitizeParams(item.params),faces:{front:null,left:null,right:null,back:null},faceDataUrls:{front:null,left:null,right:null,back:null}};
+   await Promise.all(['front','left','right','back'].map(f=>loadFaceFromDataUrl(rec,item.faces?.[f],f)));incoming.push(rec);
+  }
+  if(multi){
+    if(streetBuildings.length&& !confirm('导入整条街道将替换当前建筑布局，是否继续？')){note('已取消导入');return;}
+    streetBuildings=incoming;
+  }else{
+    if(streetBuildings.length>=24)throw new Error('已达到 24 栋建筑上限');
+    const rec=incoming[0], last=streetBuildings.at(-1);
+    if(last){rec.params.posX=Math.min(80,last.params.posX+last.params.width/2+rec.params.width/2+2);}
+    streetBuildings.push(rec);
+  }
+  selectedBuildingId=streetBuildings.at(-1)?.id||null;
+  rebuildEntireStreet(false);if(getSelectedBuilding()){syncUIFromBuilding(getSelectedBuilding());focusBuilding(getSelectedBuilding());}
+  note('导入成功 · '+incoming.length+' 栋建筑');
+ }catch(e){note('配置导入失败：'+e.message);}
+}
+
+cfgInput.addEventListener('change', e => { if (e.target.files && e.target.files[0]) importConfigFile(e.target.files[0]); });
+const dropOverlay = document.getElementById('drop-overlay');
+window.addEventListener('dragover', e => { e.preventDefault(); dropOverlay.style.display = 'flex'; });
+window.addEventListener('dragleave', e => { if (e.relatedTarget === null) dropOverlay.style.display = 'none'; });
+window.addEventListener('drop', async e => {
+e.preventDefault(); dropOverlay.style.display = 'none';
+if (!e.dataTransfer.files) return;
+for (const file of e.dataTransfer.files) {
+if (file.name.endsWith('.json') || file.type === 'application/json') await importConfigFile(file);
+else if(file.type.startsWith('image/'))await uploadPhoto(file,'front');
+}
+});
+
+function updateStats() {
+document.getElementById('debris-count').textContent = activeDebris.length;
+document.getElementById('mode-label').textContent=sceneMode==='villa'?'Villa':'Street';
+document.getElementById('bldg-count').textContent=sceneMode==='villa'?1:streetBuildings.length;
+document.getElementById('cell-count').textContent = structureCells.filter(c => !c.destroyed).length;
+document.getElementById('collapse-count').textContent=structureCells.filter(c=>c.collapsed&&!c.destroyed).length;
+}
+// ==================== 11. 主循环：物理步进与 WebGL2 批量渲染 ====================
+const projMat = Mat4.create();
+const viewMat = Mat4.create();
+const projViewMat = Mat4.create();
+const groundMat4 = Mat4.create();
+const roadMat4 = Mat4.create();
+const playerMat4 = Mat4.create();
+const launcherMat4 = Mat4.create();
+Mat4.fromTRS(groundMat4, [0, -0.5, 0], [0,0,0], [450, 1, 450]);
+Mat4.fromTRS(roadMat4, [0, 0.01, 20], [0,0,0], [260, 0.02, 14]);
+let lastTime = performance.now();
+let frames = 0, fpsTimer = 0;
+function drawMesh(geo, modelMat, color, tex = null, uvRect = [0,0,1,1]) {
+gl.bindVertexArray(geo.vao);
+gl.uniformMatrix4fv(uModelLoc, false, modelMat);
+gl.uniform4fv(uColorLoc, color);
+gl.uniform4fv(uUvRectLoc, uvRect);
+if (tex) {
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.uniform1i(uTexLoc, 0);
+gl.uniform1f(uUseTexLoc, 1.0);
+} else {
+gl.uniform1f(uUseTexLoc, 0.0);
+}
+gl.drawArrays(gl.TRIANGLES, 0, geo.count);
+}
+const PLAYER_HEIGHT=1.75,PLAYER_RADIUS=.29;
+function horizontalStep(dx,dz){
+ if(!dx&&!dz)return;
+ const p=player.pos,foot=p[1]-PLAYER_HEIGHT;
+ const next=[p[0]+dx,p[1],p[2]+dz];
+ let step=0;
+ for(const c of nearby([next[0],foot+.9,next[2]],[PLAYER_RADIUS,1.0,PLAYER_RADIUS])){
+  const top=c.pos[1]+c.bounds[1],bottom=c.pos[1]-c.bounds[1];
+  if(top<=foot+.045||bottom>=p[1]+.12)continue;
+  if(Math.abs(next[0]-c.pos[0])>=c.bounds[0]+PLAYER_RADIUS||Math.abs(next[2]-c.pos[2])>=c.bounds[2]+PLAYER_RADIUS)continue;
+  if(top-foot<=.39&&player.onGround)step=Math.max(step,top-foot);
+  else return;
+ }
+ p[0]=next[0];p[2]=next[2];p[1]+=step;
+}
+function playerPhysics(dt){
+ const speed=(keys.ShiftLeft||keys.ShiftRight)?12.5:6.5,fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw),rx=Math.cos(player.yaw),rz=-Math.sin(player.yaw);
+ let mx=0,mz=0;if(keys.KeyW){mx+=fx;mz+=fz;}if(keys.KeyS){mx-=fx;mz-=fz;}if(keys.KeyD){mx+=rx;mz+=rz;}if(keys.KeyA){mx-=rx;mz-=rz;}
+ const len=Math.hypot(mx,mz)||1;
+ player.vel[0]=mx/len*speed;player.vel[2]=mz/len*speed;
+ horizontalStep(player.vel[0]*dt,0);horizontalStep(0,player.vel[2]*dt);
+ if(keys.Space&&player.onGround){player.vel[1]=7.5;player.onGround=false;}
+ const p=player.pos,oldFoot=p[1]-PLAYER_HEIGHT;player.vel[1]-=20*dt;
+ const newFoot=oldFoot+player.vel[1]*dt;let floor=.16*(Math.abs(p[2]-11.7)<1.3||Math.abs(p[2]-28.3)<1.3);
+ const near=nearby([p[0],p[1]-.7,p[2]],[PLAYER_RADIUS,1.5,PLAYER_RADIUS]);
+ for(const c of near){
+  if(Math.abs(p[0]-c.pos[0])>c.bounds[0]+PLAYER_RADIUS||Math.abs(p[2]-c.pos[2])>c.bounds[2]+PLAYER_RADIUS)continue;
+  const top=c.pos[1]+c.bounds[1],bottom=c.pos[1]-c.bounds[1];
+  if(player.vel[1]<=0&&oldFoot>=top-.09&&newFoot<=top)floor=Math.max(floor,top);
+  if(player.vel[1]>0&&p[1]+.12<=bottom&&p[1]+.12+player.vel[1]*dt>bottom){player.vel[1]=0;}
+ }
+ player.onGround=false;
+ if(player.vel[1]<=0&&newFoot<=floor){p[1]=floor+PLAYER_HEIGHT;player.vel[1]=0;player.onGround=true;}
+ else p[1]+=player.vel[1]*dt;
+ p[0]=Math.max(-200,Math.min(200,p[0]));p[2]=Math.max(-200,Math.min(200,p[2]));
+}
+function rigidContact(body,halfH,oldY,bounce){
+ let floor=0;
+ // Broadphase contact with surviving static slabs and obstacles; approximate AABB support.
+ if(body.vel[1]<0){
+  const bx=Math.min(body.size[0]*.42,1.8),bz=Math.min(body.size[2]*.42,1.8);
+  for(const c of nearby(body.pos,[bx,halfH+.4,bz])){
+   if(c===body)continue;const top=c.pos[1]+c.bounds[1];
+   if(oldY-halfH>=top-.12&&body.pos[1]-halfH<=top&&Math.abs(body.pos[0]-c.pos[0])<c.bounds[0]+bx&&Math.abs(body.pos[2]-c.pos[2])<c.bounds[2]+bz)floor=Math.max(floor,top);
+  }
+  if(body.pos[1]-halfH<=floor){
+    body.pos[1]=floor+halfH;body.vel[1]=Math.abs(body.vel[1])<1?0:-body.vel[1]*bounce;
+    body.vel[0]*=.77;body.vel[2]*=.77;for(let i=0;i<3;i++)body.angVel[i]*=.72;
+  }
+ }
+}
+// Approximate dynamic-dynamic rigid contact: local spatial buckets, separating
+// axis along the narrowest AABB overlap, inverse-mass impulse and damping.
+function resolveDynamicContacts(){
+ const bodies=[...structureCells.filter(c=>c.collapsed&&!c.destroyed),...activeDebris];
+ const bins=new Map(),maxChecks=22000;let checks=0;
+ const extent=b=>b.bounds?b.bounds.map((v,i)=>Math.max(.08,Math.min(v,b.size[i]*.5+Math.max(...b.size)*.18))):b.size.map(v=>v*.40);
+ for(const b of bodies){
+  const be=extent(b),neighbors=new Set();
+  const ks=gridKeys(b.pos,be);
+  for(const k of ks)for(const a of bins.get(k)||[])neighbors.add(a);
+  for(const a of neighbors){
+   if(++checks>maxChecks)break;
+   const ae=extent(a),overlap=a.pos.map((v,i)=>ae[i]+be[i]-Math.abs(v-b.pos[i]));
+   if(overlap.some(v=>v<=0))continue;
+   let axis=0;if(overlap[1]<overlap[axis])axis=1;if(overlap[2]<overlap[axis])axis=2;
+   const n=b.pos[axis]>=a.pos[axis]?1:-1;
+   const ia=1/Math.max(.12,a.size.reduce((x,y)=>x*y,1)),ib=1/Math.max(.12,b.size.reduce((x,y)=>x*y,1));
+   const correction=Math.min(.30,Math.max(0,overlap[axis]-.025)*.65)/(ia+ib);
+   a.pos[axis]-=n*correction*ia;b.pos[axis]+=n*correction*ib;
+   const closing=(b.vel[axis]-a.vel[axis])*n;
+   if(closing<0){
+    const impulse=-1.12*closing/(ia+ib);a.vel[axis]-=n*impulse*ia;b.vel[axis]+=n*impulse*ib;
+    for(let j=0;j<3;j++)if(j!==axis){a.vel[j]*=.97;b.vel[j]*=.97;}
+   }
+  }
+  for(const k of ks){if(!bins.has(k))bins.set(k,[]);bins.get(k).push(b);}
+ }
+ for(const b of bodies){
+  const h=b.bounds?Math.max(.1,b.bounds[1]*.85):Math.max(.08,b.size[1]*.45);
+  if(b.pos[1]<h){b.pos[1]=h;b.vel[1]=Math.max(0,b.vel[1]);}
+  if(b.updateMatrix)b.updateMatrix();else Mat4.fromTRS(b.modelMat,b.pos,b.rot,b.size);
+ }
+}
+function renderLoop(now){
+ if(gl.isContextLost())return;
+ const dt=Math.min(Math.max(0,(now-lastTime)*.001),.04);lastTime=now;
+ frames++;fpsTimer+=dt;
+ if(fpsTimer>=.5){document.getElementById('fps-val').textContent=Math.round(frames/fpsTimer);document.getElementById('particle-count').textContent=particles.length;frames=0;fpsTimer=0;}
+ playerPhysics(dt);
+
+// 2. 更新火箭弹飞行与射线命中
+for (let i = rockets.length - 1; i >= 0; i--) {
+const r = rockets[i];
+const step = r.speed * dt;
+let hitPoint = null;
+if (r.dir[1] < 0 && r.pos[1] + r.dir[1]*step <= 0) {
+const t = -r.pos[1] / r.dir[1];
+hitPoint = [r.pos[0] + r.dir[0]*t, 0.05, r.pos[2] + r.dir[2]*t];
+} else {
+let bestT = step + 0.3;
+for (const c of structureCells) {
+if (c.destroyed) continue;
+const t = rayCellIntersect(r.pos,r.dir,c);
+if (t !== null && t <= bestT) {
+bestT = t;
+hitPoint = [r.pos[0] + r.dir[0]*t, r.pos[1] + r.dir[1]*t, r.pos[2] + r.dir[2]*t];
+}
+}
+}
+if (hitPoint) {
+triggerExplosion(hitPoint, r.dir);
+rockets.splice(i, 1);
+continue;
+}
+r.pos[0] += r.dir[0] * step;
+r.pos[1] += r.dir[1] * step;
+r.pos[2] += r.dir[2] * step;
+r.trail+=dt;
+while(r.trail>.026){r.trail-=.026;emitParticle('flame',r.pos,[-r.dir[0]*1.2,0,-r.dir[2]*1.2]);}
+r.life -= dt;
+if (r.life <= 0) rockets.splice(i, 1);
+else Mat4.fromTRS(r.modelMat, r.pos, [0, player.yaw, 0], [0.12, 0.12, 0.45]);
+}
+// 3. 更新坍塌结构单元与飞溅碎石物理
+for (const c of structureCells) {
+if (!c.destroyed && c.collapsed) {
+const oldY=c.pos[1];c.vel[1] -= 18.0 * dt;
+c.pos[0] += c.vel[0] * dt;
+c.pos[1] += c.vel[1] * dt;
+c.pos[2] += c.vel[2] * dt;
+c.rot[0] += c.angVel[0] * dt;
+c.rot[1] += c.angVel[1] * dt;
+c.rot[2] += c.angVel[2] * dt;
+rigidContact(c,Math.max(.10,c.bounds[1]*.85),oldY,.16);
+c.updateMatrix();
+}
+}
+for (let i = activeDebris.length - 1; i >= 0; i--) {
+const d = activeDebris[i];
+d.life -= dt;
+if (d.life <= 0) { activeDebris.splice(i, 1); updateStats(); continue; }
+const oldY=d.pos[1];d.vel[1] -= 18.0 * dt;
+d.pos[0] += d.vel[0] * dt;
+d.pos[1] += d.vel[1] * dt;
+d.pos[2] += d.vel[2] * dt;
+d.rot[0] += d.angVel[0] * dt;
+d.rot[1] += d.angVel[1] * dt;
+d.rot[2] += d.angVel[2] * dt;
+rigidContact(d,Math.max(.08,d.size[1]*.45),oldY,.24);
+Mat4.fromTRS(d.modelMat, d.pos, d.rot, d.size);
+}
+for (let i = explosions.length - 1; i >= 0; i--) {
+const ex = explosions[i];
+ex.age += dt;
+if (ex.age >= ex.maxAge) explosions.splice(i, 1);
+else {
+const s = 0.5 + ex.maxScale * Math.sin((ex.age / ex.maxAge) * Math.PI * 0.5);
+Mat4.fromTRS(ex.modelMat, ex.pos, [ex.age*3, ex.age*4, 0], [s, s, s]);
+}
+}
+resolveDynamicContacts();
+updateParticles(dt);
+// 4. WebGL2 画面渲染
+gl.viewport(0, 0, canvas.width, canvas.height);
+gl.clearColor(0.53, 0.71, 0.84, 1.0);
+gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+const dir = getForwardDir();
+let eye, target;
+if (!player.thirdPerson) {
+eye = [...player.pos];
+target = [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]];
+} else {
+eye = [
+player.pos[0] - dir[0]*3.8 + Math.cos(player.yaw)*0.75,
+Math.max(0.5, player.pos[1] - dir[1]*3.8 + 0.55),
+player.pos[2] - dir[2]*3.8 - Math.sin(player.yaw)*0.75
+];
+target = [player.pos[0] + dir[0]*6, player.pos[1] + dir[1]*6, player.pos[2] + dir[2]*6];
+}
+Mat4.perspective(projMat, 68 * Math.PI / 180, canvas.width / canvas.height, 0.1, 600);
+Mat4.lookAt(viewMat, eye, target, [0, 1, 0]);
+Mat4.multiply(projViewMat, projMat, viewMat);
+gl.uniformMatrix4fv(uProjViewLoc, false, projViewMat);
+gl.uniform3f(uSunDirLoc, 0.55, 0.72, 0.42);
+gl.uniform3f(uSkyColorLoc, 0.53, 0.71, 0.84);
+gl.uniform3f(uCameraPosLoc,...eye);
+// 渲染地面与商业街马路
+drawMesh(GEO_BOX, groundMat4, [1, 1, 1, 1], TEX_GROUND, [0, 0, 60, 60]);
+drawMesh(GEO_BOX, roadMat4, [0.22, 0.24, 0.27, 1], null);
+for(const d of staticDecor)drawMesh(GEO_BOX,d.modelMat,d.color);
+// 渲染所有不透明建筑单元
+const glassCells = [];
+for (const c of structureCells) {
+if (c.destroyed) continue;
+if (c.color[3] < 0.95) { glassCells.push(c); continue; }
+drawMesh(geometryFor(c.shape), c.modelMat, c.color, c.tex, c.uvRect);
+}
+// 渲染物理碎块
+for (const d of activeDebris) {
+drawMesh(GEO_ROCK, d.modelMat, d.color, d.tex, d.uvRect);
+}
+// 渲染第三人称角色与火箭筒
+if (player.thirdPerson) {
+Mat4.fromTRS(playerMat4, [player.pos[0], player.pos[1]-0.9, player.pos[2]], [0, player.yaw, 0], [0.65, 1.7, 0.65]);
+drawMesh(GEO_CYL, playerMat4, [0.18, 0.36, 0.48, 1]);
+}
+const lPos = [
+player.pos[0] + Math.cos(player.yaw)*0.32 + dir[0]*0.4,
+player.pos[1] - 0.22 + dir[1]*0.4,
+player.pos[2] - Math.sin(player.yaw)*0.32 + dir[2]*0.4
+];
+Mat4.fromTRS(launcherMat4, lPos, [player.pitch, player.yaw, 0], [0.14, 0.14, 1.1]);
+drawMesh(GEO_BOX, launcherMat4, [0.24, 0.32, 0.24, 1]);
+// 渲染火箭弹与爆炸火球
+for (const r of rockets) drawMesh(GEO_BOX, r.modelMat, [1.0, 0.35, 0.1, 1]);
+for (const ex of explosions) {
+const alpha = 1.0 - (ex.age / ex.maxAge);
+drawMesh(GEO_ROCK, ex.modelMat, [1.0, 0.58, 0.1, alpha * 0.9]);
+}
+// Transparent geometry back-to-front; depth test remains on without writing.
+gl.depthMask(false);
+glassCells.sort((a,b)=>Math.hypot(...b.pos.map((v,i)=>v-eye[i]))-Math.hypot(...a.pos.map((v,i)=>v-eye[i])));
+for(const g of glassCells)drawMesh(geometryFor(g.shape),g.modelMat,g.color,g.tex,g.uvRect);
+const sortedParticles=[...particles].sort((a,b)=>Math.hypot(...b.pos.map((v,i)=>v-eye[i]))-Math.hypot(...a.pos.map((v,i)=>v-eye[i])));
+for(const p of sortedParticles){
+ const k=p.age/p.life,alpha=(1-k)*(p.kind==='smoke'?.45:.82);
+ const col=p.kind==='smoke'?[.12+k*.15,.13+k*.13,.14+k*.12,alpha]:[1,Math.max(.14,.79-k*.68),.08,alpha];
+ drawMesh(GEO_SPHERE,p.modelMat,col);
+}
+gl.depthMask(true);
+requestAnimationFrame(renderLoop);
+}
+
+function resizeCanvas() {
+const scale=Math.min(window.devicePixelRatio||1,1.5);canvas.width=Math.max(1,Math.round(window.innerWidth*scale));
+canvas.height=Math.max(1,Math.round(window.innerHeight*scale));
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+buildVillaScene();
+renderBuildingListUI();
+note("就绪 · 默认别墅已加载，点击画面开始");
+window.streetDiagnostics=()=>({
+ mode:sceneMode,buildings:sceneMode==="villa"?1:streetBuildings.length,structureCells:structureCells.length,
+ destroyed:structureCells.filter(c=>c.destroyed).length,collapsed:structureCells.filter(c=>c.collapsed&&!c.destroyed).length,
+ debris:activeDebris.length,particles:particles.length,webgl2:!gl.isContextLost(),
+ glError:gl.getError(),shaderLinked:gl.getProgramParameter(prog,gl.LINK_STATUS),
+ finite:structureCells.every(c=>[...c.pos,...c.size,...c.modelMat].every(Number.isFinite)),
+ fps:Number(document.getElementById('fps-val').textContent)||0
+});
+requestAnimationFrame(renderLoop);
+</script>
+</body>
+</html>
