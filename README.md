@@ -4,7 +4,7 @@
 
 纯离线 3D 全场景可破坏模拟器与多建筑街景重建系统
 
-[English](#overview) · [简体中文](#中文说明) · [Developer handoff](Handoff.md) · [HTML source](destructible_3d_street_offline_V2.html)
+[English](#overview) · [简体中文](#中文说明) · [Developer handoff](Handoff2.md) · [HTML source](destructible_3d_street_offline_V2.html)
 
 **Current version:** V2 — No Flight Smoke  
 **Project status:** Prototype / active development  
