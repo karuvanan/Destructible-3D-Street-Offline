@@ -297,7 +297,7 @@ A license has not yet been specified. The repository owner should add an explici
 
 真实浏览器下的完整画面、声效、帧率及照片效果仍需进一步验证。Photo-to-3D 属于照片纹理和像素分析的近似重建，并不等同于摄影测量或真实 AI 深度重建。
 
-更多开发细节、原始问题、最新修改记录和 Codex 接手说明，请阅读 [Handoff.md](Handoff.md)。
+更多开发细节、原始问题、最新修改记录和 Codex 接手说明，请阅读 [Handoff.md](Handoff2.md)。
 
 ---
 
